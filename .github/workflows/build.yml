@@ -39,23 +39,23 @@ jobs:
       - name: Verify APK
         run: |
           APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
-          cp "$APK" NajmSahel-v1.0.1-universal.apk
-          echo "APK=NajmSahel-v1.0.1-universal.apk" >> "$GITHUB_ENV"
-          ls -la NajmSahel-v1.0.1-universal.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging NajmSahel-v1.0.1-universal.apk | head -20
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs NajmSahel-v1.0.1-universal.apk | head -10
-          sha256sum NajmSahel-v1.0.1-universal.apk | tee NajmSahel-v1.0.1-universal.apk.sha256
+          cp "$APK" NajmSahel-v1.0.2-universal.apk
+          echo "APK=NajmSahel-v1.0.2-universal.apk" >> "$GITHUB_ENV"
+          ls -la NajmSahel-v1.0.2-universal.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging NajmSahel-v1.0.2-universal.apk | head -20
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs NajmSahel-v1.0.2-universal.apk | head -10
+          sha256sum NajmSahel-v1.0.2-universal.apk | tee NajmSahel-v1.0.2-universal.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: NajmSahel-APK
           path: |
             ${{ env.APK }}
             ${{ env.APK }}.sha256
-      - name: Publish Release v1.0.1
+      - name: Publish Release v1.0.2
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          if gh release view v1.0.1 > /dev/null 2>&1; then
-            gh release upload v1.0.1 "$APK" "$APK.sha256" --clobber
+          if gh release view v1.0.2 > /dev/null 2>&1; then
+            gh release upload v1.0.2 "$APK" "$APK.sha256" --clobber
           else
-            gh release create v1.0.1 "$APK" "$APK.sha256" --title "نجم الساحل v1.0.1" --notes "تطبيق جماهيري غير رسمي للنجم الرياضي الساحلي: أخبار، فيديوهات قناة النادي على يوتيوب، مباريات ونتائج وترتيب، والموقع الرسمي داخل التطبيق. طوّر التطبيق: mouhamed belhaj Hammouda"
+            gh release create v1.0.2 "$APK" "$APK.sha256" --title "نجم الساحل v1.0.2" --notes "تطبيق جماهيري غير رسمي للنجم الرياضي الساحلي: أخبار، فيديوهات قناة النادي على يوتيوب، مباريات ونتائج وترتيب، والموقع الرسمي داخل التطبيق. طوّر التطبيق: mouhamed belhaj Hammouda"
           fi

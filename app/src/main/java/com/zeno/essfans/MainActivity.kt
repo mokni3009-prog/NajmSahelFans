@@ -102,6 +102,43 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private fun fancy(bold: Boolean = true): Typeface = try {
+        if (Build.VERSION.SDK_INT >= 26)
+            resources.getFont(if (bold) R.font.ibm_plex_sans_arabic_bold else R.font.ibm_plex_sans_arabic_regular)
+        else Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+    } catch (t: Throwable) { Typeface.create(Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL) }
+
+    private fun animateIn(v: View, index: Int) {
+        try {
+            v.alpha = 0f; v.translationY = dp(18).toFloat()
+            v.animate().alpha(1f).translationY(0f)
+                .setStartDelay((index.coerceAtMost(8) * 45).toLong())
+                .setDuration(320).start()
+        } catch (t: Throwable) { v.alpha = 1f; v.translationY = 0f }
+    }
+
+    private fun goldDivider(): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(2); bottomMargin = dp(10) }
+        }
+        row.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(GOLD, Color.TRANSPARENT))
+                .apply { cornerRadius = dp(2).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(3))
+        })
+        row.addView(TextView(this).apply {
+            text = " ★ "; textSize = 11f; setTextColor(GOLD_DARK); gravity = Gravity.CENTER
+        })
+        row.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, GOLD))
+                .apply { cornerRadius = dp(2).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(0, dp(3), 1f)
+        })
+        return row
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("essfans", MODE_PRIVATE)
@@ -175,7 +212,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(14))
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(RED_DARK, RED)).apply { cornerRadius = 0f }
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF4A0410.toInt(), RED_DARK, RED)).apply { cornerRadius = 0f }
         }
         val star = TextView(this).apply {
             text = "★"; textSize = 30f; setTextColor(GOLD); gravity = Gravity.CENTER
@@ -189,8 +226,8 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         titles.addView(TextView(this).apply {
-            text = "النجم الرياضي الساحلي"; textSize = 21f; setTextColor(Color.WHITE)
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            text = "النجم الرياضي الساحلي"; textSize = 22f; setTextColor(Color.WHITE)
+            typeface = fancy()
         })
         titles.addView(TextView(this).apply {
             text = "مدونة الجماهير • تطبيق جماهيري غير رسمي"; textSize = 12.5f; setTextColor(0xFFFFD9DE.toInt())
@@ -213,6 +250,10 @@ class MainActivity : Activity() {
         scroll.addView(content)
         root.addView(scroll)
 
+        root.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, GOLD, Color.TRANSPARENT))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
+        })
         navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.WHITE)
@@ -240,17 +281,25 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(4), 0, dp(4))
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                if (selected) background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0xFFFDE8EC.toInt()) }
+                if (selected) background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFFFFF1CF.toInt(), 0xFFFDE8EC.toInt())).apply { cornerRadius = dp(16).toFloat(); setStroke(dp(1), GOLD) }
                 setOnClickListener { closeWeb(); tab = id; render() }
             }
+            cell.addView(View(this).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(3).toFloat()
+                    setColor(if (selected) GOLD else Color.TRANSPARENT)
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(4)).apply { bottomMargin = dp(3) }
+            })
             cell.addView(TextView(this).apply {
-                text = pair.first; textSize = 19f; gravity = Gravity.CENTER
+                text = pair.first; textSize = 20f; gravity = Gravity.CENTER
                 setTextColor(if (selected) RED else MUTED)
+                if (selected) { scaleX = 1.15f; scaleY = 1.15f }
             })
             cell.addView(TextView(this).apply {
                 text = pair.second; textSize = 11.5f; gravity = Gravity.CENTER
                 setTextColor(if (selected) RED else MUTED)
-                if (selected) typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                if (selected) typeface = fancy()
             })
             navBar.addView(cell)
         }
@@ -259,20 +308,31 @@ class MainActivity : Activity() {
     // ---------- helpers ----------
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat(); setColor(CARD); setStroke(dp(1), 0xFFF3D9DE.toInt())
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.WHITE, 0xFFFFF6F3.toInt())).apply {
+            cornerRadius = dp(24).toFloat(); setStroke(dp(1), 0xFFF0D9A8.toInt())
         }
-        elevation = dp(3).toFloat()
-        setPadding(dp(16), dp(14), dp(16), dp(14))
+        elevation = dp(6).toFloat()
+        setPadding(dp(18), dp(16), dp(18), dp(16))
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(14)
         }
     }
 
-    private fun sectionTitle(t: String): TextView = TextView(this).apply {
-        text = t; textSize = 18f; setTextColor(INK)
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        setPadding(0, dp(6), 0, dp(10))
+    private fun sectionTitle(t: String): LinearLayout {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(TextView(this).apply {
+            text = "★"; textSize = 15f; setTextColor(GOLD_DARK); gravity = Gravity.CENTER
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFFF1CF.toInt()); setStroke(dp(1), GOLD) }
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+        })
+        row.addView(TextView(this).apply {
+            text = t; textSize = 19f; setTextColor(INK); typeface = fancy()
+            setPadding(dp(9), dp(8), dp(9), dp(2))
+        })
+        box.addView(row)
+        box.addView(goldDivider())
+        return box
     }
 
     private fun bodyText(t: String, size: Float = 14.5f, color: Int = INK): TextView = TextView(this).apply {
@@ -551,6 +611,7 @@ class MainActivity : Activity() {
             } catch (t2: Throwable) {}
         }
         credit()
+        for (i in 0 until content.childCount) animateIn(content.getChildAt(i), i)
         startCountdown()
     }
 
@@ -567,7 +628,53 @@ class MainActivity : Activity() {
         return c
     }
 
+    private fun stadiumHero() {
+        val frame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(196)).apply { bottomMargin = dp(16) }
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF4A0410.toInt(), RED_DARK, RED))
+                .apply { cornerRadius = dp(26).toFloat(); setStroke(dp(1), GOLD) }
+            elevation = dp(8).toFloat()
+            clipToOutline = true
+        }
+        val thumb = videos.firstOrNull()?.thumb
+        if (thumb != null) {
+            val iv = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            }
+            loadImage(thumb, iv)
+            frame.addView(iv)
+        }
+        frame.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0x33000000, 0xCC7A0819.toInt(), 0xF24A0410.toInt()))
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        })
+        // decorative gold stars row
+        frame.addView(TextView(this).apply {
+            text = "★  ★  ★"; textSize = 13f; setTextColor(GOLD); gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+                .apply { topMargin = dp(14) }
+        })
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM)
+                .apply { bottomMargin = dp(16) }
+        }
+        texts.addView(TextView(this).apply {
+            text = "نجم الساحل"; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = fancy()
+        })
+        texts.addView(TextView(this).apply {
+            text = "مدونة الجماهير • أخبار وفيديوهات ومباريات"; textSize = 13f
+            setTextColor(0xFFFFE3A3.toInt()); gravity = Gravity.CENTER; typeface = fancy(false)
+            setPadding(0, dp(2), 0, 0)
+        })
+        frame.addView(texts)
+        content.addView(frame)
+    }
+
     private fun renderHome() {
+        stadiumHero()
         // hero: latest video
         val v = videos.firstOrNull()
         if (v != null) {
@@ -600,15 +707,15 @@ class MainActivity : Activity() {
         val nm = nextMatch
         if (nm != null) {
             content.addView(sectionTitle("المباراة القادمة"))
-            val c = card()
-            c.addView(matchLine(nm, big = true))
+            val c = royalCard()
+            c.addView(matchLine(nm, big = true, royal = true))
             countdownView = TextView(this).apply {
-                textSize = 20f; setTextColor(RED); gravity = Gravity.CENTER
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                setPadding(0, dp(10), 0, dp(2))
+                textSize = 30f; setTextColor(GOLD); gravity = Gravity.CENTER
+                typeface = fancy()
+                setPadding(0, dp(12), 0, dp(2))
             }
             c.addView(countdownView)
-            c.addView(bodyText("العدّ التنازلي لانطلاق المباراة", 12f, MUTED).apply { gravity = Gravity.CENTER })
+            c.addView(bodyText("العدّ التنازلي لانطلاق المباراة", 12f, 0xFFFFD9DE.toInt()).apply { gravity = Gravity.CENTER })
             content.addView(c)
         }
 
@@ -627,39 +734,59 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun matchLine(m: Match, big: Boolean = false): LinearLayout {
+    private fun royalCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF4A0410.toInt(), RED_DARK, RED)).apply {
+            cornerRadius = dp(26).toFloat(); setStroke(dp(2), GOLD)
+        }
+        elevation = dp(8).toFloat()
+        setPadding(dp(18), dp(18), dp(18), dp(18))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(14)
+        }
+    }
+
+    private fun matchLine(m: Match, big: Boolean = false, royal: Boolean = false): LinearLayout {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun team(name: String): TextView = TextView(this).apply {
-            text = name; textSize = if (big) 16f else 14.5f; setTextColor(INK); gravity = Gravity.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            text = name; textSize = if (big) 17f else 14.5f; setTextColor(if (royal) Color.WHITE else INK); gravity = Gravity.CENTER
+            typeface = fancy()
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         row.addView(team(m.home))
         val score = if (m.homeScore != null && m.awayScore != null) "${m.homeScore} - ${m.awayScore}" else "ضد"
         row.addView(TextView(this).apply {
-            text = score; textSize = if (big) 22f else 17f; setTextColor(RED); gravity = Gravity.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(0xFFFDE8EC.toInt()); setStroke(dp(1), GOLD) }
+            text = score; textSize = if (big) 23f else 17f; setTextColor(if (royal) GOLD else RED); gravity = Gravity.CENTER
+            typeface = fancy()
+            setPadding(dp(12), dp(5), dp(12), dp(5))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(if (royal) 0xFF4A0410.toInt() else 0xFFFDE8EC.toInt()); setStroke(dp(1), GOLD)
+            }
         })
         row.addView(team(m.away))
         box.addView(row)
         val meta = listOf(m.league, if (m.round.isNotBlank()) "الجولة ${m.round}" else "", m.date, m.time)
             .filter { it.isNotBlank() }.joinToString(" • ")
-        box.addView(bodyText(meta, 12f, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
+        box.addView(bodyText(meta, 12f, if (royal) 0xFFFFD9DE.toInt() else MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
         return box
     }
 
     private fun newsCard(n: News): LinearLayout {
         val c = card()
+        c.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(RED, GOLD, Color.TRANSPARENT))
+                .apply { cornerRadius = dp(3).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4)).apply { bottomMargin = dp(10) }
+        })
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         if (n.source.isNotBlank()) row.addView(goldBadge(n.source))
         c.addView(row)
         c.addView(TextView(this).apply {
-            text = n.title; textSize = 16f; setTextColor(INK)
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            setPadding(0, dp(8), 0, dp(4)); setLineSpacing(0f, 1.25f)
+            text = n.title; textSize = 17f; setTextColor(INK)
+            typeface = fancy()
+            setPadding(0, dp(9), 0, dp(5)); setLineSpacing(0f, 1.3f)
         })
         c.addView(bodyText(fmtRssDate(n.date), 12f, MUTED))
         c.setOnClickListener { openWeb(n.link, n.title) }
@@ -691,8 +818,8 @@ class MainActivity : Activity() {
         })
         c.addView(frame)
         c.addView(TextView(this).apply {
-            text = v.title; textSize = 15.5f; setTextColor(INK)
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            text = v.title; textSize = 16f; setTextColor(INK)
+            typeface = fancy()
             setPadding(0, dp(10), 0, dp(4)); setLineSpacing(0f, 1.25f)
         })
         c.addView(bodyText(fmtDate(v.published) + " • قناة النادي الرسمية على يوتيوب", 12f, MUTED))
@@ -716,12 +843,12 @@ class MainActivity : Activity() {
             content.addView(c)
         }
         for ((i, m) in nextMatches.withIndex()) {
-            val c = card(); c.addView(matchLine(m, big = i == 0))
+            val c = if (i == 0) royalCard() else card(); c.addView(matchLine(m, big = i == 0, royal = i == 0))
             if (i == 0) {
                 countdownView = TextView(this).apply {
-                    textSize = 19f; setTextColor(RED); gravity = Gravity.CENTER
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    setPadding(0, dp(10), 0, 0)
+                    textSize = 28f; setTextColor(GOLD); gravity = Gravity.CENTER
+                    typeface = fancy()
+                    setPadding(0, dp(12), 0, 0)
                 }
                 c.addView(countdownView)
             }
@@ -923,7 +1050,7 @@ class MainActivity : Activity() {
 
     // ---------- update ----------
     private fun currentVersion(): String =
-        try { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.1" } catch (t: Throwable) { "1.0.1" }
+        try { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.2" } catch (t: Throwable) { "1.0.2" }
 
     private fun checkForUpdate(silent: Boolean) {
         thread {
