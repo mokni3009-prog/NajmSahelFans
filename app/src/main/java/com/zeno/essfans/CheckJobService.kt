@@ -15,8 +15,7 @@ class CheckJobService : JobService() {
 
     override fun onStartJob(params: JobParameters?): Boolean {
         thread {
-            try { check() } catch (e: Exception) {}
-            jobFinished(params, false)
+            try { check() } catch (t: Throwable) {} finally { try { jobFinished(params, false) } catch (t: Throwable) {} }
         }
         return true
     }
@@ -28,7 +27,7 @@ class CheckJobService : JobService() {
         conn.connectTimeout = 15000; conn.readTimeout = 20000
         conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) EssFans/1.0")
         conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-    } catch (e: Exception) { null }
+    } catch (t: Throwable) { null }
 
     private fun check() {
         val prefs = getSharedPreferences("essfans", MODE_PRIVATE)
@@ -36,9 +35,9 @@ class CheckJobService : JobService() {
 
         val vXml = fetch(MainActivity.VIDEOS_URL)
         if (vXml != null) {
-            val id = Regex("<yt:videoId>([^<]+)</yt:videoId>").find(vXml)?.groupValues?.get(1)
-            val title = Regex("<entry>.*?<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
-                .find(vXml)?.groupValues?.get(1)?.trim()
+            val id = between(vXml, "<yt:videoId>", "</yt:videoId>")
+            val entryAt = vXml.indexOf("<entry>")
+            val title = if (entryAt >= 0) between(vXml.substring(entryAt), "<title>", "</title>") else null
             val last = prefs.getString("lastVideoId", "")
             if (id != null && last != null && last.isNotBlank() && id != last) {
                 notify(1, "فيديو جديد من قناة النجم", title ?: "شاهد آخر فيديو من قناة النادي")
@@ -48,14 +47,20 @@ class CheckJobService : JobService() {
 
         val nXml = fetch(MainActivity.NEWS_URL)
         if (nXml != null) {
-            val title = Regex("<item>.*?<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
-                .find(nXml)?.groupValues?.get(1)?.trim()
+            val itemAt = nXml.indexOf("<item>")
+            val title = if (itemAt >= 0) between(nXml.substring(itemAt), "<title>", "</title>") else null
             val last = prefs.getString("lastNewsTitle", "")
             if (title != null && last != null && last.isNotBlank() && title != last) {
                 notify(2, "خبر جديد عن النجم الرياضي الساحلي", title)
             }
             if (title != null) prefs.edit().putString("lastNewsTitle", title).apply()
         }
+    }
+
+    private fun between(s: String, open: String, close: String): String? {
+        val a = s.indexOf(open); if (a < 0) return null
+        val b = s.indexOf(close, a + open.length); if (b < 0) return null
+        return s.substring(a + open.length, b).trim().ifBlank { null }
     }
 
     private fun notify(id: Int, title: String, text: String) {

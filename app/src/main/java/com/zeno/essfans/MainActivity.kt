@@ -25,7 +25,6 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.text.Html
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -106,18 +105,34 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("essfans", MODE_PRIVATE)
-        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        buildShell()
+        try {
+            window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+            buildShell()
+        } catch (t: Throwable) {
+            // Last-resort screen: the app must open even if shell building fails.
+            try {
+                setContentView(TextView(this).apply {
+                    text = "نجم الساحل\nجارٍ التحميل…"
+                    textSize = 18f; gravity = Gravity.CENTER
+                })
+            } catch (t2: Throwable) {}
+            return
+        }
         loadAll()
         checkForUpdate(silent = true)
-        if (prefs.getBoolean("notif", true)) scheduleChecks()
+        // Defer background-job scheduling until the UI is up; never block startup.
+        handler.postDelayed({
+            try { if (prefs.getBoolean("notif", true)) scheduleChecks() } catch (t: Throwable) {}
+        }, 3000)
     }
 
     override fun onResume() {
         super.onResume()
-        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED)
-        else registerReceiver(downloadReceiver, filter)
+        try {
+            val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED)
+            else registerReceiver(downloadReceiver, filter)
+        } catch (t: Throwable) {}
         startCountdown()
     }
 
@@ -295,12 +310,16 @@ class MainActivity : Activity() {
         imgCache[url]?.let { iv.setImageBitmap(it); return }
         thread {
             try {
-                val bmp = URL(url).openStream().use { BitmapFactory.decodeStream(it) }
+                val bytes = URL(url).openStream().use { it.readBytes() }
+                if (bytes.size > 3_000_000) return@thread
+                val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
                 if (bmp != null) {
+                    if (imgCache.size > 40) imgCache.clear()
                     imgCache[url] = bmp
-                    runOnUiThread { iv.setImageBitmap(bmp) }
+                    runOnUiThread { try { iv.setImageBitmap(bmp) } catch (t: Throwable) {} }
                 }
-            } catch (e: Exception) {}
+            } catch (t: Throwable) {}
         }
     }
 
@@ -326,45 +345,106 @@ class MainActivity : Activity() {
             val conn = URL(url).openConnection() as HttpURLConnection
             conn.connectTimeout = 15000; conn.readTimeout = 20000
             conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) EssFans/1.0")
-            val text = conn.inputStream.bufferedReader(Charsets.UTF_8).readText()
-            try { File(filesDir, cacheName).writeText(text) } catch (e: Exception) {}
+            if (conn.responseCode !in 200..299) throw java.io.IOException("HTTP " + conn.responseCode)
+            // Cap the download so a huge/unexpected page can never exhaust memory.
+            val buf = StringBuilder()
+            conn.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                val chunk = CharArray(8192)
+                while (buf.length < 1_500_000) {
+                    val n = reader.read(chunk)
+                    if (n <= 0) break
+                    buf.append(chunk, 0, n)
+                }
+            }
+            conn.disconnect()
+            val text = buf.toString()
+            if (text.isBlank()) throw java.io.IOException("empty")
+            try { File(filesDir, cacheName).writeText(text) } catch (t: Throwable) {}
             text
-        } catch (e: Exception) {
-            try { File(filesDir, cacheName).readText() } catch (e2: Exception) { null }
+        } catch (t: Throwable) {
+            try { File(filesDir, cacheName).readText().takeIf { it.isNotBlank() } } catch (t2: Throwable) { null }
         }
     }
 
-    private fun unescape(s: String): String =
-        Html.fromHtml(s.replace("<![CDATA[", "").replace("]]>", ""), Html.FROM_HTML_MODE_LEGACY).toString().trim()
+    private fun unescape(s: String): String {
+        var t = s.replace("<![CDATA[", "").replace("]]>", "")
+        // Strip any inner markup manually; Html.fromHtml can throw on malformed input.
+        val sb = StringBuilder(); var inTag = false
+        for (ch in t) {
+            when {
+                ch == '<' -> inTag = true
+                ch == '>' -> inTag = false
+                !inTag -> sb.append(ch)
+            }
+        }
+        t = sb.toString()
+        t = t.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+            .replace("&quot;", "\"").replace("&apos;", "'").replace("&#39;", "'")
+            .replace("&nbsp;", " ")
+        // Numeric entities like &#1234;
+        var guard = 0
+        while (guard++ < 50) {
+            val i = t.indexOf("&#"); if (i < 0) break
+            val j = t.indexOf(';', i); if (j < 0 || j - i > 8) break
+            val code = t.substring(i + 2, j).toIntOrNull()
+            t = if (code != null && code in 32..0x10FFFF) t.replaceRange(i, j + 1, code.toChar().toString())
+                else t.replaceRange(i, j + 1, "")
+        }
+        return t.trim()
+    }
+
+    private fun blocks(xml: String, open: String, close: String, limit: Int): List<String> {
+        val out = mutableListOf<String>()
+        var from = 0
+        while (out.size < limit) {
+            val a = xml.indexOf(open, from); if (a < 0) break
+            val b = xml.indexOf(close, a + open.length); if (b < 0) break
+            out.add(xml.substring(a + open.length, b))
+            from = b + close.length
+        }
+        return out
+    }
 
     private fun tag(block: String, name: String): String {
-        val m = Regex("<$name[^>]*>(.*?)</$name>", RegexOption.DOT_MATCHES_ALL).find(block)
-        return if (m != null) unescape(m.groupValues[1]) else ""
+        val open = "<$name"
+        val a = block.indexOf(open); if (a < 0) return ""
+        val gt = block.indexOf('>', a); if (gt < 0) return ""
+        if (gt > 0 && block[gt - 1] == '/') return ""
+        val close = "</$name>"
+        val b = block.indexOf(close, gt); if (b < 0) return ""
+        return unescape(block.substring(gt + 1, b))
     }
 
     private fun parseVideos(xml: String): List<Video> {
         val out = mutableListOf<Video>()
-        for (m in Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL).findAll(xml)) {
-            val b = m.groupValues[1]
-            val id = tag(b, "yt:videoId")
-            if (id.isBlank()) continue
-            val thumb = Regex("media:thumbnail url=\"([^\"]+)\"").find(b)?.groupValues?.get(1)
-                ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
-            out.add(Video(id, tag(b, "title"), tag(b, "published"), thumb, tag(b, "media:description")))
+        for (b in blocks(xml, "<entry>", "</entry>", 30)) {
+            try {
+                val id = tag(b, "yt:videoId")
+                if (id.isBlank()) continue
+                var thumb = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
+                val ti = b.indexOf("media:thumbnail url=\"")
+                if (ti >= 0) {
+                    val start = ti + "media:thumbnail url=\"".length
+                    val end = b.indexOf('"', start)
+                    if (end > start) thumb = b.substring(start, end)
+                }
+                out.add(Video(id, tag(b, "title"), tag(b, "published"), thumb, tag(b, "media:description")))
+            } catch (t: Throwable) {}
         }
         return out
     }
 
     private fun parseNews(xml: String): List<News> {
         val out = mutableListOf<News>()
-        for (m in Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL).findAll(xml)) {
-            val b = m.groupValues[1]
-            val title = tag(b, "title")
-            val link = tag(b, "link")
-            if (title.isBlank() || link.isBlank()) continue
-            out.add(News(title, link, tag(b, "pubDate"), tag(b, "source")))
+        for (b in blocks(xml, "<item>", "</item>", 30)) {
+            try {
+                val title = tag(b, "title")
+                val link = tag(b, "link")
+                if (title.isBlank() || link.isBlank()) continue
+                out.add(News(title, link, tag(b, "pubDate"), tag(b, "source")))
+            } catch (t: Throwable) {}
         }
-        return out.take(30)
+        return out
     }
 
     private fun parseMatches(json: String?, key: String): List<Match> {
@@ -382,7 +462,7 @@ class MainActivity : Activity() {
                     o.optString("strLeague"), o.optString("intRound")
                 )
             }
-        } catch (e: Exception) { emptyList() }
+        } catch (t: Throwable) { emptyList() }
     }
 
     private fun parseTable(json: String?): List<Standing> {
@@ -394,30 +474,37 @@ class MainActivity : Activity() {
                 Standing(o.optInt("intRank"), o.optString("strTeam"), o.optInt("intPlayed"),
                     o.optInt("intPoints"), o.optInt("intGoalDifference"))
             }.sortedBy { it.rank }
-        } catch (e: Exception) { emptyList() }
+        } catch (t: Throwable) { emptyList() }
     }
 
     private fun loadAll() {
         loading = true; render()
         thread {
-            val vXml = fetch(VIDEOS_URL, "videos.xml")
-            val nXml = fetch(NEWS_URL, "news.xml")
-            val nextJson = fetch("$SPORTS/eventsnext.php?id=138999", "next.json")
-            val lastJson = fetch("$SPORTS/eventslast.php?id=138999", "last.json")
-            val season = currentSeason()
-            val tableJson = fetch("$SPORTS/lookuptable.php?l=4828&s=$season", "table.json")
-            videos = if (vXml != null) parseVideos(vXml) else emptyList()
-            news = if (nXml != null) parseNews(nXml) else emptyList()
-            nextMatches = parseMatches(nextJson, "events")
-            lastMatches = parseMatches(lastJson, "results")
-            table = parseTable(tableJson)
-            nextMatch = nextMatches.firstOrNull()
-            loading = false
-            loadError = videos.isEmpty() && news.isEmpty() && nextMatches.isEmpty() && table.isEmpty()
-            // remember newest ids for notifications baseline
-            if (!prefs.contains("lastVideoId")) prefs.edit().putString("lastVideoId", videos.firstOrNull()?.id ?: "").apply()
-            if (!prefs.contains("lastNewsTitle")) prefs.edit().putString("lastNewsTitle", news.firstOrNull()?.title ?: "").apply()
-            runOnUiThread { render() }
+            try {
+                val vXml = fetch(VIDEOS_URL, "videos.xml")
+                val nXml = fetch(NEWS_URL, "news.xml")
+                val nextJson = fetch("$SPORTS/eventsnext.php?id=138999", "next.json")
+                val lastJson = fetch("$SPORTS/eventslast.php?id=138999", "last.json")
+                val season = currentSeason()
+                val tableJson = fetch("$SPORTS/lookuptable.php?l=4828&s=$season", "table.json")
+                videos = try { if (vXml != null) parseVideos(vXml) else emptyList() } catch (t: Throwable) { emptyList() }
+                news = try { if (nXml != null) parseNews(nXml) else emptyList() } catch (t: Throwable) { emptyList() }
+                nextMatches = parseMatches(nextJson, "events")
+                lastMatches = parseMatches(lastJson, "results")
+                table = parseTable(tableJson)
+                nextMatch = nextMatches.firstOrNull()
+                // remember newest ids for notifications baseline
+                try {
+                    if (!prefs.contains("lastVideoId")) prefs.edit().putString("lastVideoId", videos.firstOrNull()?.id ?: "").apply()
+                    if (!prefs.contains("lastNewsTitle")) prefs.edit().putString("lastNewsTitle", news.firstOrNull()?.title ?: "").apply()
+                } catch (t: Throwable) {}
+            } catch (t: Throwable) {
+                // A failed/slow source must never kill the app; fall through to UI.
+            } finally {
+                loading = false
+                loadError = videos.isEmpty() && news.isEmpty() && nextMatches.isEmpty() && table.isEmpty()
+                runOnUiThread { try { render() } catch (t: Throwable) {} }
+            }
         }
     }
 
@@ -447,12 +534,21 @@ class MainActivity : Activity() {
             c.addView(redButton("إعادة المحاولة") { loadAll() })
             content.addView(c); credit(); return
         }
-        when (tab) {
-            "home" -> renderHome()
-            "news" -> renderNews()
-            "videos" -> renderVideos()
-            "matches" -> renderMatches()
-            "more" -> renderMore()
+        try {
+            when (tab) {
+                "home" -> renderHome()
+                "news" -> renderNews()
+                "videos" -> renderVideos()
+                "matches" -> renderMatches()
+                "more" -> renderMore()
+            }
+        } catch (t: Throwable) {
+            try {
+                val c = card()
+                c.addView(bodyText("حدث خطأ أثناء عرض المحتوى. أعد المحاولة.", 15f))
+                c.addView(redButton("إعادة المحاولة") { loadAll() })
+                content.addView(c)
+            } catch (t2: Throwable) {}
         }
         credit()
         startCountdown()
@@ -714,7 +810,7 @@ class MainActivity : Activity() {
             text = "تحديث التطبيق"; textSize = 16f; setTextColor(INK)
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         })
-        upd.addView(bodyText("الإصدار الحالي: 1.0.0", 13f, MUTED).apply { setPadding(0, dp(4), 0, 0) })
+        upd.addView(bodyText("الإصدار الحالي: " + currentVersion(), 13f, MUTED).apply { setPadding(0, dp(4), 0, 0) })
         upd.addView(redButton("التحقق من التحديثات") { checkForUpdate(silent = false) })
         content.addView(upd)
 
@@ -736,11 +832,13 @@ class MainActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         val tick = object : Runnable {
             override fun run() {
-                val tv = countdownView; val m = nextMatch
-                if (tv != null && m != null) {
-                    tv.text = countdownText(m)
-                    handler.postDelayed(this, 1000)
-                }
+                try {
+                    val tv = countdownView; val m = nextMatch
+                    if (tv != null && m != null) {
+                        tv.text = countdownText(m)
+                        handler.postDelayed(this, 1000)
+                    }
+                } catch (t: Throwable) {}
             }
         }
         handler.post(tick)
@@ -808,21 +906,25 @@ class MainActivity : Activity() {
     }
 
     private fun scheduleChecks() {
-        requestNotifPermission()
-        val js = getSystemService(JobScheduler::class.java) ?: return
-        val job = JobInfo.Builder(41, ComponentName(this, CheckJobService::class.java))
-            .setPeriodic(6 * 60 * 60 * 1000L)
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setPersisted(false)
-            .build()
-        js.schedule(job)
+        try {
+            val js = getSystemService(JobScheduler::class.java) ?: return
+            val job = JobInfo.Builder(41, ComponentName(this, CheckJobService::class.java))
+                .setPeriodic(6 * 60 * 60 * 1000L)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(false)
+                .build()
+            js.schedule(job)
+        } catch (t: Throwable) {}
     }
 
     private fun cancelChecks() {
-        getSystemService(JobScheduler::class.java)?.cancel(41)
+        try { getSystemService(JobScheduler::class.java)?.cancel(41) } catch (t: Throwable) {}
     }
 
     // ---------- update ----------
+    private fun currentVersion(): String =
+        try { packageManager.getPackageInfo(packageName, 0).versionName ?: "1.0.1" } catch (t: Throwable) { "1.0.1" }
+
     private fun checkForUpdate(silent: Boolean) {
         thread {
             try {
@@ -838,12 +940,12 @@ class MainActivity : Activity() {
                     val a = assets.getJSONObject(i)
                     if (a.optString("name").endsWith(".apk")) apkUrl = a.optString("browser_download_url")
                 }
-                val current = "v1.0.0"
+                val current = "v" + currentVersion()
                 runOnUiThread {
                     if (tag.isNotBlank() && tag != current && apkUrl.isNotBlank()) showUpdateDialog(tag, apkUrl)
                     else if (!silent) Toast.makeText(this, "التطبيق محدّث إلى آخر إصدار", Toast.LENGTH_SHORT).show()
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
                 if (!silent) runOnUiThread {
                     Toast.makeText(this, "تعذّر التحقق من التحديثات، تحقّق من الاتصال", Toast.LENGTH_SHORT).show()
                 }
