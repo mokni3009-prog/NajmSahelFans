@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.EssFans" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FFF7F5</item>
+        <item name="android:statusBarColor">#8F0A22</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
